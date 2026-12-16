@@ -47,15 +47,15 @@ Message = dict  # {"role": "system" | "user" | "assistant", "content": str}
 # Model used for each role. Override any of these with the environment
 # variable CS329Z_<ROLE>_MODEL, e.g. CS329Z_GRADING_MODEL.
 DEFAULT_MODELS = {
-    "grading": "openai/gpt-6-luna",  # the model your agent is graded with
-    "user": "openai/gpt-6-luna",  # plays the simulated users
-    "judge": "openai/gpt-6-sol",  # scores evaluation transcripts
+    "grading": "gemma4:31B", #"openai/gpt-6-luna",  # the model your agent is graded with
+    "user": "gemma4:31B", # "openai/gpt-6-luna",  # plays the simulated users
+    "judge": "gemma4:31B" # "openai/gpt-6-sol",  # scores evaluation transcripts
 }
 
 # Calls go to OpenRouter, which fronts many providers behind one
 # OpenAI-compatible API. Model names carry the provider as a prefix
 # ("openai/gpt-6-luna"); https://openrouter.ai/models lists them.
-OPENROUTER_URL = "https://openrouter.ai/api/v1"
+OPENROUTER_URL = "http://astra:11434/v1" #"https://openrouter.ai/api/v1"
 
 # Reasoning effort requested from models that accept it (GPT-5 and GPT-6).
 # Override with CS329Z_REASONING_EFFORT.
@@ -84,6 +84,7 @@ PRICES = {
     "gpt-5.5": (5.00, 0.50, 30.00),
     "gpt-6-luna": (0.10, 0.01, 0.50),
     "gpt-6-sol": (2.00, 0.20, 10.00),
+    "gemma4:31B": (0.10, 0.01, 0.50)
 }
 
 VALID_ROLES = ("system", "user", "assistant")
