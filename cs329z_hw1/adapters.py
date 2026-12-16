@@ -61,6 +61,54 @@ def run_priority(email: Email, lm: LMCallable) -> dict:
     * The function does not raise and does not modify ``email``.
     * Live: at least 85% agreement with tests/fixtures/priority_gold.json.
     """
+    """ class Priority(dict):
+        category: Literal["urgent", "normal", "ignore", "unknown"]
+        reason: str """
+    category = "unknown"
+    reason = "unknown"
+    # print(email)
+    response = lm([
+        {"role": "system", "content": """
+            Return answers for users questions in the form of:
+            {"category": "urgent" | "normal" | "ignore" | "unknown", "reason": str}
+
+            Here are some rules that the labeling should follow:
+            - Jugde the email from the POV of the person it is addressed to, and the time it was sent.
+            - A working day is Monday to Friday, infer from the email's date
+            - "urgent": The email asks the recipient to do something, or reports a live problem the
+                recipient is responsible for, and the action is needed the same day, the next working
+                day, or by a stated deadline at most two working days away.
+            - "normal": Mail written for this recipient or a small working group, with no deadline in the
+                next two working days: status updates, questions, documents for review, scheduling,
+                and personal notes from people the recipient knows.
+            - "ignore":  Mail the recipient can leave unread: advertising, newsletters, announcements to
+                large employee lists, and automated notifications that ask nothing of the recipient.
+            - The wording does not decide the label, So, a mass mailing that says "act now" is "ignore".
+            - An email with "urgent" in the subject that asks nothing of the recipient is not "urgent".
+            - An automated notice that asks the recipient to act is "normal", or "urgent" if its deadline is
+                within 2 working days.
+            """
+         },
+        {"role": "user", "content": f"""
+            Given the following {email} identify it's priority category and reason for assigning that priority
+            """
+         }
+    ])
+    # print("this is the response:", response)
+    try:
+        import json
+        json_response = json.loads(response)
+        return dict(category=json_response["category"], reason=json_response["reason"])
+    except Exception:
+        if ("urgent" in response.lower()):
+            category = "urgent"
+        elif ("normal" in response.lower()):
+            category = "normal"
+        elif ("ignore" in response.lower()):
+            category = "ignore"
+        if ("reason" in response.lower()):
+            reason = response[response.index("reason")+1:]
+        return dict(category=category, reason=reason)
     raise NotImplementedError
 
 
@@ -79,6 +127,33 @@ def run_daily_digest(emails: list[Email], lm: LMCallable) -> str:
       site that email is about; it contains no term listed for the gold
       ignore emails.
     """
+    if emails:
+        priorities = [(email, run_priority(email, lm)) for email in emails if run_priority(email, lm)["category"] != "ignore"]
+        prio = {"urgent": 1, "normal": 2, "unknown": 3}
+        ordered_priorities = sorted(priorities, key=lambda x: prio.get(x[1]["category"], 99))
+        lm_response = lm([
+            {"role": "system", "content": """
+                Return a summary of user requested content in 300 words(max).
+                The user would provide an email along with it's priority that needs to summarized.
+                Here are some rules that needs to be followed:
+                - Every "urgent" item must be included.
+                - Every "urgent" items must include the company, project or sit named in each urgent email.
+                - The output mustn't be more than 300 words.
+                - Treat "unknown" as "normal".
+                """},
+            {"role": "user", "content": f"""
+                Given the following {ordered_priorities} in the form of 
+                list[(email1_dict, email1_priority_dict), (email1_dict, email1_priority_dict), ...]
+                write a summary for the day.
+                """},
+        ])
+        return lm_response
+        """ for email in emails:
+                print(email)
+                run_priority(email, lm) """
+        """ print(priorities) """
+    else:
+        return "No emails!"
     raise NotImplementedError
 
 
@@ -92,6 +167,54 @@ def run_bm25_build(docs: list[str]) -> Any:
     back to ``run_bm25_search``. The index over the archive must build in
     under 15 seconds.
     """
+    from cs329z_hw1.tokenizer import tokenize
+    import itertools
+    from collections import defaultdict, Counter
+    import math
+    N = len(docs)
+    k1 = 1.5
+    b = 0.75
+    # print(docs)
+    # print(N)
+    tokens = list(map(tokenize, docs))
+    modd_list = list(map(len, tokens))
+    avgdl = sum(modd_list)/N
+    frequency = list(map(Counter, tokens))
+    tokens_sets = list(map(set, tokens))
+    tokens_list = list(map(list, tokens_sets))
+    tokens_agg = list(itertools.chain.from_iterable(tokens_list))
+    nt_dict = Counter(tokens_agg)
+    idf_dict = {k: math.log(((N - v + 0.5)/(v + 0.5)) + 1) for k, v in nt_dict.items()}
+    d = defaultdict(list)
+    index = list(map(lambda f: {
+        d[token].append((f[0], idf_dict[token] * (frequency * (k1 + 1))/(frequency + k1 * (1 - b + (b * modd_list[f[0]]/avgdl)))))
+        for token, frequency in f[1].items()}, enumerate(frequency)))
+    # blah = list(map(lambda f: {d[t].append((f[0], fr)) for t, fr in f[1].items()}, enumerate(index_dict)))
+    # print(tokens)
+    # print(modd_list)
+    # print(avgdl)
+    # print(frequency)
+    # print(nt_dict)
+    # print(index)
+    # print(d)
+    """ for i in range(N):
+        print(i)
+        tokens = tokenize(docs[i])
+        modd = len(tokens)
+        avgdl += modd/N
+        for token in tokens:
+            if i not in index[token]:
+                frequency = tokens.count(token)
+                index[token].append((i, frequency, modd))
+    for v in index.values():
+        nt = len(v)
+        idf = math.log(((N - nt + 0.5)/(nt + 0.5)) + 1)
+        for id in range(nt):
+            frequency = v[id][1]
+            modd = v[id][2]
+            v[id] = (id, idf * (frequency * (k1 + 1))/(frequency + k1 * (1 - b + (b * modd/avgdl)))) """
+    # print(index)
+    return d
     raise NotImplementedError
 
 
@@ -113,6 +236,21 @@ def run_bm25_search(index: Any, query: str, k: int) -> list[tuple[int, float]]:
       query on average over the archive, and 2 ms for a term that occurs in
       3 of 200,000 documents.
     """
+    # print(index)
+    from cs329z_hw1.tokenizer import tokenize
+    from collections import defaultdict
+    tokens = set(tokenize(query))
+    l = []
+    d = defaultdict(float)
+    for i in tokens:
+        l += index[i]
+    for i in l:
+        # print(i)
+        d[str(i[0])] += i[1]
+    x = [(int(k), v) for k, v in d.items()]
+    x.sort(key=lambda j: j[1], reverse=True)
+    # print(x)
+    return x[:k]
     raise NotImplementedError
 
 
