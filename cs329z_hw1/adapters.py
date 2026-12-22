@@ -277,6 +277,63 @@ def run_email_qa(
       contain an accepted answer, and the ``support`` of every correct
       answer includes at least one gold email.
     """
+    # print(question)
+    n = 3
+    ids = []
+    emails = []
+    support = set()
+    init_question = question
+    """ print(f"init question {init_question}") """
+    while(n):
+        emails = search(question, 10) # k = 10 I chose it. Using += search(...) gives more right answers but the time for returning results also increased by llm since the context given is increased.
+        if not emails:
+            return {"answer": None, "support": []}
+        for e in emails:
+            ids.append(e["id"])
+        lm_response = lm(
+            [{
+                "role": "system",
+                "content": """
+                    Based on the question asked and the top-k emails provided, 
+                    - Either find out the answer to the question or ask a different follow up question based on the provided emails.
+                    - Wrap the answer in <answer></answer> followed by comma separated ids of the emails supporting the answers wrapped with <ids></ids>,
+                    - Wrap the question in <question></question> tag, so that it's eaisily parsable.
+                    - Your response should only either include <answer> or <question> not both.
+                """
+            },
+            {
+                "role": "user",
+                "content": f"""
+                    Given the following list of emails: {emails} find out the answer for question: {init_question}.
+                """
+            },
+            ])
+        set_lm_response = set(lm_response.split())
+        for i in ids:
+            if i in set_lm_response:
+                support.add(i)
+        
+        answer = lm_response
+        import re
+        match_a = re.findall(r"<answer>(.*?)</answer>", lm_response)
+        match_q = re.findall(r"<question>(.*?)</question>", lm_response)
+        match_ids = re.findall(r"<ids>(.*?)</ids>", lm_response)
+        new_question = ""
+        if match_q:
+            new_question = match_q[0]
+        elif match_a:
+            answer = match_a[0]
+        if match_ids:
+            [support.add(i.strip()) for i in match_ids[0].split(",")]
+        """ if n < 3:
+            print(f"question = {init_question}, new_question = {new_question}, answer = {answer}, support = {support}, lm_response = {lm_response}") """
+        if new_question:
+            question = new_question
+            n -= 1
+            """ print(f"lm response for {n} == {lm_response} {ids}") """
+            continue
+        return {"answer": answer, "support": list(support)}
+    return {"answer": None, "support": []}
     raise NotImplementedError
 
 
@@ -525,4 +582,5 @@ def run_read_doc(index: Any, doc_id: str, start_line: int = 1) -> DocWindow:
     * An unknown ``doc_id``, or a ``start_line`` outside
       ``1..total_lines``, raises ValueError or LookupError.
     """
+
     raise NotImplementedError
